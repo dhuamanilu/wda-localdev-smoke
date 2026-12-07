@@ -39,7 +39,7 @@ jobs:
         working-directory: ios_smoke/rust_core
         run: |
           cargo +1.100.1 build --locked --release --target aarch64-apple-ios
-          lipo -verify_arch arm64 target/aarch64-apple-ios/release/libradar_wda_core.a
+          lipo target/aarch64-apple-ios/release/libradar_wda_core.a -verify_arch arm64
 
       - name: Build unsigned app
         working-directory: ios_smoke/RadarWdaSmoke
@@ -61,10 +61,10 @@ jobs:
         run: |
           app=build/Build/Products/Release-iphoneos/RadarWdaSmoke.app
           test -f "$app/Info.plist"
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")" = com.example.wdasmoke
+          test "$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")" = com.example.wdasmoke
           test ! -e "$app/embedded.mobileprovision"
           test ! -e "$app/_CodeSignature/CodeResources"
-          lipo -verify_arch arm64 "$app/RadarWdaSmoke"
+          lipo "$app/RadarWdaSmoke" -verify_arch arm64
           mkdir -p dist/Payload
           ditto "$app" dist/Payload/RadarWdaSmoke.app
           (cd dist && zip -r -y RadarWdaSmoke.ipa Payload && shasum -a 256 RadarWdaSmoke.ipa > RadarWdaSmoke.ipa.sha256)
