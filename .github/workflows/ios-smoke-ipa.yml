@@ -64,22 +64,22 @@ jobs:
           app=build/Build/Products/Release-iphoneos/RadarWdaSmoke.app
           test -f "$app/Info.plist"
           test "$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")" = com.example.wdasmoke
-          test "$(plutil -extract CFBundleVersion raw -o - "$app/Info.plist")" = 2
+          test "$(plutil -extract CFBundleVersion raw -o - "$app/Info.plist")" = 3
           test ! -e "$app/embedded.mobileprovision"
           test ! -e "$app/_CodeSignature/CodeResources"
           lipo "$app/RadarWdaSmoke" -verify_arch arm64
           mkdir -p dist/Payload
           ditto "$app" dist/Payload/RadarWdaSmoke.app
-          (cd dist && zip -r -y RadarWdaSmoke-runner-lookup-diag.ipa Payload && shasum -a 256 RadarWdaSmoke-runner-lookup-diag.ipa > RadarWdaSmoke-runner-lookup-diag.ipa.sha256)
-          unzip -t dist/RadarWdaSmoke-runner-lookup-diag.ipa
+          (cd dist && zip -r -y RadarWdaSmoke-heartbeat-diag.ipa Payload && shasum -a 256 RadarWdaSmoke-heartbeat-diag.ipa > RadarWdaSmoke-heartbeat-diag.ipa.sha256)
+          unzip -t dist/RadarWdaSmoke-heartbeat-diag.ipa
 
       - name: Upload IPA, checksum and dependency lock
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: RadarWdaSmoke-runner-lookup-diag
+          name: RadarWdaSmoke-heartbeat-diag
           path: |
-            ios_smoke/RadarWdaSmoke/dist/RadarWdaSmoke-runner-lookup-diag.ipa
-            ios_smoke/RadarWdaSmoke/dist/RadarWdaSmoke-runner-lookup-diag.ipa.sha256
+            ios_smoke/RadarWdaSmoke/dist/RadarWdaSmoke-heartbeat-diag.ipa
+            ios_smoke/RadarWdaSmoke/dist/RadarWdaSmoke-heartbeat-diag.ipa.sha256
             ios_smoke/rust_core/Cargo.lock
           if-no-files-found: error
           retention-days: 30

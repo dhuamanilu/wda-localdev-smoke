@@ -17,3 +17,5 @@ La compilación confirma que se pudo producir el paquete. La ejecución sin USB,
 ## Diagnóstico de resolución del runner
 
 El build 2 conserva el identificador de la app y emite mensajes `runner_lookup` en el panel de logs. El diagnóstico distingue un fallo de consulta, un `LookupResult` vacío, un resultado ausente o inválido, un ID que no aparece y los campos requeridos ausentes. Los campos se marcan como `missing` si faltan, están vacíos o tienen un tipo inesperado. Se conserva el código numérico de iOS cuando el servicio lo proporciona, junto con el tipo de error reconocido. El log omite las descripciones originales y los valores devueltos por la consulta.
+
+El build 3 mantiene abierto el heartbeat del mismo proveedor TCP durante la prueba. `heartbeat active` confirma el primer intercambio Marco/Polo antes de abrir `installation_proxy`. `heartbeat alive` registra intercambios posteriores. `lookup_send` y `lookup_read` indican dónde falla el transporte y muestran el tipo de error de E/S y el código del sistema cuando está disponible.

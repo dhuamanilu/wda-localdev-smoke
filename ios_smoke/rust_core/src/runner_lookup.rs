@@ -1,8 +1,13 @@
+use std::{future::Future, io};
+
 use idevice::services::dvt::xctest::TestConfig;
 use idevice::services::installation_proxy::{InstallationProxyClient, InstallationProxyError};
 use idevice::IdeviceError;
 use plist::{Dictionary, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::time::{timeout_at, Instant};
+
+use crate::push_log;
 
 const MAX_LOOKUP_BYTES: u32 = 4 * 1024 * 1024;
 const QUERY_FAILED: &str = "runner_lookup query_failed";
@@ -10,6 +15,7 @@ const QUERY_FAILED: &str = "runner_lookup query_failed";
 pub async fn query(
     proxy: InstallationProxyClient,
     runner_bundle_id: &str,
+    deadline: Instant,
 ) -> Result<TestConfig, String> {
     // Match idevice's single, filtered Lookup. Read the reply before its
     // ErrorDetail is discarded by idevice's convenience method.
@@ -27,27 +33,39 @@ pub async fn query(
     let mut frame = vec![0; 4];
     request
         .to_writer_xml(&mut frame)
-        .map_err(|err| idevice_failure(QUERY_FAILED, &err.into()))?;
+        .map_err(|err| idevice_failure("runner_lookup lookup_send op=encode", &err.into()))?;
     let request_len = (frame.len() - 4) as u32;
     frame[..4].copy_from_slice(&request_len.to_be_bytes());
     let mut socket = proxy.idevice.get_socket().ok_or_else(|| {
-        idevice_failure(QUERY_FAILED, &IdeviceError::NoEstablishedConnection)
+        idevice_failure("runner_lookup lookup_send", &IdeviceError::NoEstablishedConnection)
     })?;
-    let socket_failure = |error| idevice_failure(QUERY_FAILED, &IdeviceError::Socket(error));
-    socket.write_all(&frame).await.map_err(socket_failure)?;
-    socket.flush().await.map_err(socket_failure)?;
-    let length = socket
-        .read_u32()
-        .await
-        .map_err(socket_failure)?;
+    push_log("runner_lookup lookup_send started");
+    lookup_io(deadline, "runner_lookup lookup_send op=write", socket.write_all(&frame)).await?;
+    lookup_io(deadline, "runner_lookup lookup_send op=flush", socket.flush()).await?;
+    push_log("runner_lookup lookup_send ok");
+    push_log("runner_lookup lookup_read started");
+    let length = lookup_io(deadline, "runner_lookup lookup_read op=header", socket.read_u32()).await?;
     if length == 0 || length > MAX_LOOKUP_BYTES {
-        return Err(format!("{QUERY_FAILED} type=InvalidFrameLength"));
+        return Err("runner_lookup lookup_read op=header type=InvalidFrameLength".to_owned());
     }
     let mut body = vec![0; length as usize];
-    socket.read_exact(&mut body).await.map_err(socket_failure)?;
-    let response = plist::from_bytes(&body)
-        .map_err(|err| idevice_failure(QUERY_FAILED, &err.into()))?;
+    lookup_io(deadline, "runner_lookup lookup_read op=body", socket.read_exact(&mut body)).await?;
+    let response = plist::from_bytes(&body).map_err(|err| {
+        idevice_failure("runner_lookup lookup_read op=decode", &err.into())
+    })?;
+    push_log("runner_lookup lookup_read ok");
     parse_response(&response, runner_bundle_id)
+}
+
+async fn lookup_io<T>(
+    deadline: Instant,
+    stage: &str,
+    operation: impl Future<Output = io::Result<T>>,
+) -> Result<T, String> {
+    timeout_at(deadline, operation)
+        .await
+        .map_err(|_| idevice_failure(stage, &IdeviceError::Timeout))?
+        .map_err(|err| idevice_failure(stage, &IdeviceError::Socket(err)))
 }
 
 // Only format static type names and typed numerical codes. The underlying
@@ -72,6 +90,9 @@ pub fn idevice_failure(stage: &str, error: &IdeviceError) -> String {
         IdeviceError::MalformedCommand => "MalformedCommand",
         IdeviceError::ApplicationVerificationFailed(_) => "ApplicationVerificationFailed",
         IdeviceError::Rustls(_) => "Rustls",
+        IdeviceError::Heartbeat(idevice::HeartbeatError::SleepyTime) => "Heartbeat.SleepyTime",
+        IdeviceError::Heartbeat(idevice::HeartbeatError::Timeout) => "Heartbeat.Timeout",
+        IdeviceError::Heartbeat(_) => "Heartbeat",
         IdeviceError::InstallationProxy(InstallationProxyError::OperationFailed(_)) => {
             "InstallationProxy.OperationFailed"
         }
@@ -87,8 +108,11 @@ pub fn idevice_failure(stage: &str, error: &IdeviceError) -> String {
         error.sub_code()
     );
     if let IdeviceError::Socket(err) = error {
+        line.push_str(&format!(" io_kind={:?}", err.kind()));
         if let Some(code) = err.raw_os_error() {
             line.push_str(&format!(" os_code={code}"));
+        } else {
+            line.push_str(" os_code=not_reported");
         }
     }
     line
@@ -179,6 +203,7 @@ fn error_code(value: &Value) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     const RUNNER_ID: &str = "com.example.test.xctrunner";
 
@@ -243,6 +268,42 @@ mod tests {
             idevice_failure(QUERY_FAILED, &err),
             "runner_lookup query_failed type=InstallationProxy.OperationFailed idevice_code=107 sub_code=1"
         );
+    }
+
+    #[tokio::test]
+    async fn distinguishes_socket_errors_in_send_and_read() {
+        let deadline = Instant::now() + Duration::from_secs(1);
+        let (socket, peer) = tokio::io::duplex(1024);
+        drop(peer);
+        let proxy = InstallationProxyClient::new(idevice::Idevice::new(Box::new(socket), "test"));
+        let error = query(proxy, RUNNER_ID, deadline).await.unwrap_err();
+        assert!(error.contains("lookup_send op=write type=Socket"));
+        assert!(error.contains("io_kind=BrokenPipe os_code=not_reported"));
+
+        let (socket, mut peer) = tokio::io::duplex(1024);
+        let proxy = InstallationProxyClient::new(idevice::Idevice::new(Box::new(socket), "test"));
+        let device = async move {
+            let length = peer.read_u32().await.unwrap() as usize;
+            let mut body = vec![0; length];
+            peer.read_exact(&mut body).await.unwrap();
+        };
+        let (result, ()) = tokio::join!(query(proxy, RUNNER_ID, deadline), device);
+        let error = result.unwrap_err();
+        assert!(error.contains("lookup_read op=header type=Socket"));
+        assert!(error.contains("io_kind=UnexpectedEof os_code=not_reported"));
+    }
+
+    #[test]
+    fn logs_os_code_without_formatting_underlying_error() {
+        let error = io::Error::from_raw_os_error(61);
+        let expected = format!("io_kind={:?} os_code=61", error.kind());
+        let line = idevice_failure("lookup_read", &IdeviceError::Socket(error));
+        assert!(line.ends_with(&expected));
+
+        let error = io::Error::new(io::ErrorKind::ConnectionReset, "/private/sensitive");
+        let line = idevice_failure("lookup_read", &IdeviceError::Socket(error));
+        assert!(line.ends_with("io_kind=ConnectionReset os_code=not_reported"));
+        assert!(!line.contains("/private"));
     }
 
     #[test]

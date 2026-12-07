@@ -20,6 +20,7 @@ use tokio::runtime::Runtime;
 use tokio::sync::oneshot;
 use tokio::time::{timeout_at, Instant};
 
+mod device_heartbeat;
 mod runner_lookup;
 
 const MAX_LOGS: usize = 120;
@@ -170,30 +171,45 @@ async fn run_wda_session(
         label: "radar-wda-smoke".to_string(),
     });
 
+    let run = async {
+        let (heartbeat, interval) = device_heartbeat::start(provider.as_ref(), deadline).await?;
+        tokio::select! {
+            // Keep the more specific Lookup diagnostic if both sockets fail together.
+            biased;
+            result = smoke_with_heartbeat(&provider, &runner_bundle_id, deadline) => result,
+            result = device_heartbeat::keep_alive(heartbeat, interval) => result,
+        }
+    };
+    let result = tokio::select! {
+        _ = &mut stop_rx => Ok(()),
+        result = run => result,
+    };
+    if result.is_ok() {
+        mark_stopped();
+    }
+    result
+}
+
+async fn smoke_with_heartbeat(
+    provider: &Arc<dyn IdeviceProvider>,
+    runner_bundle_id: &str,
+    deadline: Instant,
+) -> Result<(), String> {
     let wda = WdaClient::new(provider.as_ref()).with_timeout(Duration::from_secs(2));
-    let prepare = async {
-        if wda.status().await.is_ok() {
+    match timeout_at(deadline, wda.status()).await {
+        Ok(Ok(_)) => {
             return Err("Ya hay un servicio WDA en el puerto 8100 (active_wda)".to_owned());
         }
-        push_log("Conectando a installation_proxy mediante LocalDevVPN...");
-        let proxy = timeout_at(deadline, InstallationProxyClient::connect(provider.as_ref()))
-            .await
-            .unwrap_or(Err(IdeviceError::Timeout))
-            .map_err(|err| runner_lookup::idevice_failure("device_connect", &err))?;
-        push_log("runner_lookup: enviando Lookup a installation_proxy.");
-        let config = timeout_at(deadline, runner_lookup::query(proxy, &runner_bundle_id))
-            .await
-            .map_err(|_| runner_lookup::idevice_failure("runner_lookup query_failed", &IdeviceError::Timeout))??;
-        push_log("runner_lookup: ok Path=present Container=present CFBundleExecutable=present");
-        Ok(config)
-    };
-    let config = tokio::select! {
-        _ = &mut stop_rx => {
-            mark_stopped();
-            return Ok(());
-        }
-        result = prepare => result?,
-    };
+        Ok(Err(_)) => {}
+        Err(_) => return Err("La comprobación previa de WDA agotó el tiempo (preflight_timeout)".to_owned()),
+    }
+    push_log("Conectando a installation_proxy mediante LocalDevVPN...");
+    let proxy = timeout_at(deadline, InstallationProxyClient::connect(provider.as_ref()))
+        .await
+        .unwrap_or(Err(IdeviceError::Timeout))
+        .map_err(|err| runner_lookup::idevice_failure("device_connect", &err))?;
+    let config = runner_lookup::query(proxy, runner_bundle_id, deadline).await?;
+    push_log("runner_lookup: ok Path=present Container=present CFBundleExecutable=present");
 
     push_log("Runner encontrado. Esperando respuesta de WDA...");
     let service = XCUITestService::new(provider.clone());
@@ -201,13 +217,10 @@ async fn run_wda_session(
     let runner = service.run(config, &mut listener, Some(SMOKE_WINDOW));
     tokio::pin!(runner);
 
+    let remaining = deadline.saturating_duration_since(Instant::now());
     let ready = tokio::select! {
-        _ = &mut stop_rx => {
-            mark_stopped();
-            return Ok(());
-        }
         _ = &mut runner => return Err("La sesión XCTest terminó durante el arranque (xctest_start)".to_owned()),
-        result = timeout_at(deadline, wda.wait_until_ready(timeout)) => result,
+        result = timeout_at(deadline, wda.wait_until_ready(remaining)) => result,
     };
     match ready {
         Ok(Ok(_)) => push_log("WDA respondió por el túnel del dispositivo."),
@@ -218,7 +231,6 @@ async fn run_wda_session(
     }
 
     let clean_exit = tokio::select! {
-        _ = stop_rx => true,
         _ = tokio::time::sleep(SMOKE_WINDOW) => true,
         result = &mut runner => result.is_ok(),
     };
@@ -226,7 +238,6 @@ async fn run_wda_session(
         return Err("La sesión XCTest terminó con error (xctest_end)".to_owned());
     }
     push_log("Fin de la comprobación local.");
-    mark_stopped();
     Ok(())
 }
 
