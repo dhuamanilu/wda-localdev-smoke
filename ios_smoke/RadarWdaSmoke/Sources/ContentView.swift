@@ -89,6 +89,8 @@ struct ContentView: View {
                         .disabled(controller.isProbing)
                     }
 
+                    SimulationSection()
+
                     Section("Logs") {
                         ScrollView {
                             LazyVStack(alignment: .leading, spacing: 4) {

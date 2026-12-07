@@ -36,6 +36,11 @@ jobs:
           xcodebuild -version
           rustc +1.100.1 --version
 
+      - name: Test the iPhone simulation client
+        run: |
+          swiftc -swift-version 5 ios_smoke/RadarWdaSmoke/Sources/SimulationClient.swift ios_smoke/tests/SimulationChecks.swift -o "$RUNNER_TEMP/simulation-checks"
+          "$RUNNER_TEMP/simulation-checks"
+
       - name: Build Rust core
         working-directory: ios_smoke/rust_core
         run: |
@@ -64,22 +69,22 @@ jobs:
           app=build/Build/Products/Release-iphoneos/RadarWdaSmoke.app
           test -f "$app/Info.plist"
           test "$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")" = com.example.wdasmoke
-          test "$(plutil -extract CFBundleVersion raw -o - "$app/Info.plist")" = 3
+          test "$(plutil -extract CFBundleVersion raw -o - "$app/Info.plist")" = 4
           test ! -e "$app/embedded.mobileprovision"
           test ! -e "$app/_CodeSignature/CodeResources"
           lipo "$app/RadarWdaSmoke" -verify_arch arm64
           mkdir -p dist/Payload
           ditto "$app" dist/Payload/RadarWdaSmoke.app
-          (cd dist && zip -r -y RadarWdaSmoke-heartbeat-diag.ipa Payload && shasum -a 256 RadarWdaSmoke-heartbeat-diag.ipa > RadarWdaSmoke-heartbeat-diag.ipa.sha256)
-          unzip -t dist/RadarWdaSmoke-heartbeat-diag.ipa
+          (cd dist && zip -r -y RadarWdaSmoke-job-sim.ipa Payload && shasum -a 256 RadarWdaSmoke-job-sim.ipa > RadarWdaSmoke-job-sim.ipa.sha256)
+          unzip -t dist/RadarWdaSmoke-job-sim.ipa
 
       - name: Upload IPA, checksum and dependency lock
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: RadarWdaSmoke-heartbeat-diag
+          name: RadarWdaSmoke-job-sim
           path: |
-            ios_smoke/RadarWdaSmoke/dist/RadarWdaSmoke-heartbeat-diag.ipa
-            ios_smoke/RadarWdaSmoke/dist/RadarWdaSmoke-heartbeat-diag.ipa.sha256
+            ios_smoke/RadarWdaSmoke/dist/RadarWdaSmoke-job-sim.ipa
+            ios_smoke/RadarWdaSmoke/dist/RadarWdaSmoke-job-sim.ipa.sha256
             ios_smoke/rust_core/Cargo.lock
           if-no-files-found: error
           retention-days: 30

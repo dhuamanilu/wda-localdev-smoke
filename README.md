@@ -29,3 +29,9 @@ En el iPhone, con Wi‑Fi apagado y LocalDevVPN activo, abre la ruta HTTPS en Sa
 ## Reparto previsto
 
 DESKTOP conserva la cola, las reglas, las pausas y la autorización final. El iPhone inicia un lote manual, pide un trabajo cada vez, opera mediante su WDA local y guarda el resultado antes de reportarlo. El cliente necesita una identidad limitada al dispositivo y recibe únicamente los datos del trabajo concedido. Debe reutilizar el contrato de reservas y recibos del servidor e impedir un nuevo envío cuando el anterior quedó incierto.
+
+## Simulación desde el iPhone
+
+El build 4 añade **Simulación HTTPS**. `python tools/job_simulator.py --scenario receipt-reply-lost` inicia un simulador temporal en un puerto de loopback. Un túnel de prueba puede dirigir su URL al puerto que imprime el comando. La app acepta un origen temporal de `trycloudflare.com` y verifica que responda el protocolo ficticio. Los trabajos solo existen en memoria y la prueba no utiliza WDA ni credenciales.
+
+El recorrido simulado reserva un trabajo, confirma la reserva, comprueba el permiso y reporta un recibo ficticio. El escenario `receipt-reply-lost` obliga a reenviar exactamente la misma solicitud de recibo una vez. `permit-denied` se detiene antes de reportar el recibo.
