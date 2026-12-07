@@ -19,6 +19,9 @@ targets:
         UILaunchScreen: {}
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+          NSExceptionDomains:
+            "127.0.0.1":
+              NSExceptionAllowsInsecureHTTPLoads: true
         NSLocalNetworkUsageDescription: "Necesario para conectar con LocalDevVPN (10.7.0.1) y WebDriverAgent local (127.0.0.1:8100)."
     settings:
       base:

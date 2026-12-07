@@ -2,13 +2,21 @@ name: iOS WDA Smoke IPA
 
 on:
   workflow_dispatch:
+    inputs:
+      macos_runner:
+        description: Standard macOS runner
+        type: choice
+        default: macos-latest
+        options:
+          - macos-latest
+          - macos-15
 
 permissions:
   contents: read
 
 jobs:
   build-ipa:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.macos_runner }}
     timeout-minutes: 25
     env:
       IPHONEOS_DEPLOYMENT_TARGET: "16.0"
@@ -22,18 +30,15 @@ jobs:
 
       - name: Prepare build tools
         run: |
-          rustup target add aarch64-apple-ios
+          rustup toolchain install 1.100.1 --profile minimal --target aarch64-apple-ios
           brew install xcodegen
           xcodebuild -version
-          rustc --version
+          rustc +1.100.1 --version
 
       - name: Build Rust core
         working-directory: ios_smoke/rust_core
         run: |
-          if [[ ! -f Cargo.lock ]]; then
-            cargo generate-lockfile
-          fi
-          cargo build --locked --release --target aarch64-apple-ios
+          cargo +1.100.1 build --locked --release --target aarch64-apple-ios
           lipo -verify_arch arm64 target/aarch64-apple-ios/release/libradar_wda_core.a
 
       - name: Build unsigned app
