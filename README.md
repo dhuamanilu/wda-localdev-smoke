@@ -19,3 +19,13 @@ La compilación confirma que se pudo producir el paquete. La ejecución sin USB,
 El build 2 conserva el identificador de la app y emite mensajes `runner_lookup` en el panel de logs. El diagnóstico distingue un fallo de consulta, un `LookupResult` vacío, un resultado ausente o inválido, un ID que no aparece y los campos requeridos ausentes. Los campos se marcan como `missing` si faltan, están vacíos o tienen un tipo inesperado. Se conserva el código numérico de iOS cuando el servicio lo proporciona, junto con el tipo de error reconocido. El log omite las descripciones originales y los valores devueltos por la consulta.
 
 El build 3 mantiene abierto el heartbeat del mismo proveedor TCP durante la prueba. `heartbeat active` confirma el primer intercambio Marco/Polo antes de abrir `installation_proxy`. `heartbeat alive` registra intercambios posteriores. `lookup_send` y `lookup_read` indican dónde falla el transporte y muestran el tipo de error de E/S y el código del sistema cuando está disponible.
+
+## HTTPS desde datos móviles
+
+`python tools/connectivity_probe.py` abre un puerto local durante diez minutos y muestra la ruta y un `probe_id` nuevo. La sonda sirve únicamente `GET /probe` y funciona por separado de los servicios de producción. Para la prueba externa, una entrada HTTPS con certificado válido debe dirigir esa ruta a este puerto local de DESKTOP.
+
+En el iPhone, con Wi‑Fi apagado y LocalDevVPN activo, abre la ruta HTTPS en Safari. Espera HTTP 200 con `service=radar-iphone-probe` y el mismo `probe_id` que muestra DESKTOP. Eso verifica la ruta celular y TLS hasta la sonda de ese equipo. La autorización y el protocolo de trabajos requieren su propia prueba con trabajos simulados.
+
+## Reparto previsto
+
+DESKTOP conserva la cola, las reglas, las pausas y la autorización final. El iPhone inicia un lote manual, pide un trabajo cada vez, opera mediante su WDA local y guarda el resultado antes de reportarlo. El cliente necesita una identidad limitada al dispositivo y recibe únicamente los datos del trabajo concedido. Debe reutilizar el contrato de reservas y recibos del servidor e impedir un nuevo envío cuando el anterior quedó incierto.
