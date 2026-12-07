@@ -683,6 +683,7 @@ name = "radar_wda_core"
 version = "0.1.0"
 dependencies = [
  "idevice",
+ "plist",
  "serde",
  "serde_json",
  "tokio",

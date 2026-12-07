@@ -13,3 +13,7 @@ El workflow manual **iOS WDA Smoke IPA** usa un runner macOS de GitHub, compila 
 3. Introduce el bundle ID exacto del runner instalado, pulsa **Arrancar WDA sin PC** y observa el diagnóstico de arranque. Pulsa **Comprobar WDA local** para verificar de forma independiente que `http://127.0.0.1:8100/status` devuelve HTTP 200 con `ready=true`. Pulsa **Detener WDA** al acabar.
 
 La compilación confirma que se pudo producir el paquete. La ejecución sin USB, la disponibilidad de loopback y el comportamiento al pasar la app a segundo plano requieren probarse por separado en el dispositivo. El acceso a un coordinador HTTPS remoto tampoco forma parte de esta prueba.
+
+## Diagnóstico de resolución del runner
+
+El build 2 conserva el identificador de la app y emite mensajes `runner_lookup` en el panel de logs. El diagnóstico distingue un fallo de consulta, un `LookupResult` vacío, un resultado ausente o inválido, un ID que no aparece y los campos requeridos ausentes. Los campos se marcan como `missing` si faltan, están vacíos o tienen un tipo inesperado. Se conserva el código numérico de iOS cuando el servicio lo proporciona, junto con el tipo de error reconocido. El log omite las descripciones originales y los valores devueltos por la consulta.

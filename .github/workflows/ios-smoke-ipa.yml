@@ -39,6 +39,7 @@ jobs:
       - name: Build Rust core
         working-directory: ios_smoke/rust_core
         run: |
+          cargo +1.100.1 test --locked
           cargo +1.100.1 build --locked --release --target aarch64-apple-ios
           lipo target/aarch64-apple-ios/release/libradar_wda_core.a -verify_arch arm64
 
@@ -63,21 +64,22 @@ jobs:
           app=build/Build/Products/Release-iphoneos/RadarWdaSmoke.app
           test -f "$app/Info.plist"
           test "$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")" = com.example.wdasmoke
+          test "$(plutil -extract CFBundleVersion raw -o - "$app/Info.plist")" = 2
           test ! -e "$app/embedded.mobileprovision"
           test ! -e "$app/_CodeSignature/CodeResources"
           lipo "$app/RadarWdaSmoke" -verify_arch arm64
           mkdir -p dist/Payload
           ditto "$app" dist/Payload/RadarWdaSmoke.app
-          (cd dist && zip -r -y RadarWdaSmoke.ipa Payload && shasum -a 256 RadarWdaSmoke.ipa > RadarWdaSmoke.ipa.sha256)
-          unzip -t dist/RadarWdaSmoke.ipa
+          (cd dist && zip -r -y RadarWdaSmoke-runner-lookup-diag.ipa Payload && shasum -a 256 RadarWdaSmoke-runner-lookup-diag.ipa > RadarWdaSmoke-runner-lookup-diag.ipa.sha256)
+          unzip -t dist/RadarWdaSmoke-runner-lookup-diag.ipa
 
       - name: Upload IPA, checksum and dependency lock
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: RadarWdaSmoke-ipa
+          name: RadarWdaSmoke-runner-lookup-diag
           path: |
-            ios_smoke/RadarWdaSmoke/dist/RadarWdaSmoke.ipa
-            ios_smoke/RadarWdaSmoke/dist/RadarWdaSmoke.ipa.sha256
+            ios_smoke/RadarWdaSmoke/dist/RadarWdaSmoke-runner-lookup-diag.ipa
+            ios_smoke/RadarWdaSmoke/dist/RadarWdaSmoke-runner-lookup-diag.ipa.sha256
             ios_smoke/rust_core/Cargo.lock
           if-no-files-found: error
           retention-days: 30

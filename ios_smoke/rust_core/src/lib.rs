@@ -9,16 +9,18 @@ use idevice::{
     pairing_file::PairingFile,
     provider::{IdeviceProvider, TcpProvider},
     services::{
-        dvt::xctest::{listener::XCUITestListener, TestConfig, XCUITestService},
+        dvt::xctest::{listener::XCUITestListener, XCUITestService},
         installation_proxy::InstallationProxyClient,
         wda::WdaClient,
     },
-    IdeviceService,
+    IdeviceError, IdeviceService,
 };
 use serde::Serialize;
 use tokio::runtime::Runtime;
 use tokio::sync::oneshot;
 use tokio::time::{timeout_at, Instant};
+
+mod runner_lookup;
 
 const MAX_LOGS: usize = 120;
 const DEVICE_IP: IpAddr = IpAddr::V4(Ipv4Addr::new(10, 7, 0, 1));
@@ -174,21 +176,23 @@ async fn run_wda_session(
             return Err("Ya hay un servicio WDA en el puerto 8100 (active_wda)".to_owned());
         }
         push_log("Conectando a installation_proxy mediante LocalDevVPN...");
-        let mut proxy = InstallationProxyClient::connect(provider.as_ref())
+        let proxy = timeout_at(deadline, InstallationProxyClient::connect(provider.as_ref()))
             .await
-            .map_err(|_| "LocalDevVPN o installation_proxy no disponible (device_connect)".to_owned())?;
-        TestConfig::from_installation_proxy(&mut proxy, &runner_bundle_id, None)
+            .unwrap_or(Err(IdeviceError::Timeout))
+            .map_err(|err| runner_lookup::idevice_failure("device_connect", &err))?;
+        push_log("runner_lookup: enviando Lookup a installation_proxy.");
+        let config = timeout_at(deadline, runner_lookup::query(proxy, &runner_bundle_id))
             .await
-            .map_err(|_| "El runner no se pudo resolver (runner_lookup)".to_owned())
+            .map_err(|_| runner_lookup::idevice_failure("runner_lookup query_failed", &IdeviceError::Timeout))??;
+        push_log("runner_lookup: ok Path=present Container=present CFBundleExecutable=present");
+        Ok(config)
     };
     let config = tokio::select! {
         _ = &mut stop_rx => {
             mark_stopped();
             return Ok(());
         }
-        result = timeout_at(deadline, prepare) => {
-            result.map_err(|_| "La conexión inicial agotó el tiempo (setup_timeout)".to_owned())??
-        }
+        result = prepare => result?,
     };
 
     push_log("Runner encontrado. Esperando respuesta de WDA...");
