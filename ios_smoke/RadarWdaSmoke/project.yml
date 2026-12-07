@@ -1,0 +1,40 @@
+name: RadarWdaSmoke
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    iOS: "16.0"
+
+targets:
+  RadarWdaSmoke:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Radar WDA Smoke
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSLocalNetworkUsageDescription: "Necesario para conectar con LocalDevVPN (10.7.0.1) y WebDriverAgent local (127.0.0.1:8100)."
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.wdasmoke
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_INCLUDE_PATHS: "$(SRCROOT)/../rust_core/include"
+        LIBRARY_SEARCH_PATHS:
+          - "$(inherited)"
+          - "$(SRCROOT)/../rust_core/target/aarch64-apple-ios/release"
+        OTHER_LDFLAGS:
+          - "$(inherited)"
+          - "-lradar_wda_core"
+          - "-lresolv"
+        ENABLE_BITCODE: NO
+    dependencies:
+      - sdk: Security.framework
+      - sdk: SystemConfiguration.framework
+      - sdk: CoreFoundation.framework

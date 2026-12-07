@@ -1,0 +1,12 @@
+.DS_Store
+*.mobiledevicepairing
+*.mobileprovision
+*.p12
+*.pem
+*.key
+*.ipa
+.env
+*.xcodeproj/
+build/
+dist/
+target/

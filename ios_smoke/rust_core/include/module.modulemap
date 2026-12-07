@@ -1,0 +1,4 @@
+module RadarWdaCore {
+    header "radar_wda_core.h"
+    export *
+}

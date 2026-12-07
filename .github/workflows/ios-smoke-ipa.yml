@@ -1,0 +1,77 @@
+name: iOS WDA Smoke IPA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-ipa:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    env:
+      IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+      CARGO_TERM_COLOR: always
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Prepare build tools
+        run: |
+          rustup target add aarch64-apple-ios
+          brew install xcodegen
+          xcodebuild -version
+          rustc --version
+
+      - name: Build Rust core
+        working-directory: ios_smoke/rust_core
+        run: |
+          if [[ ! -f Cargo.lock ]]; then
+            cargo generate-lockfile
+          fi
+          cargo build --locked --release --target aarch64-apple-ios
+          lipo -verify_arch arm64 target/aarch64-apple-ios/release/libradar_wda_core.a
+
+      - name: Build unsigned app
+        working-directory: ios_smoke/RadarWdaSmoke
+        run: |
+          xcodegen generate
+          xcodebuild \
+            -project RadarWdaSmoke.xcodeproj \
+            -scheme RadarWdaSmoke \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Verify and package unsigned IPA
+        working-directory: ios_smoke/RadarWdaSmoke
+        run: |
+          app=build/Build/Products/Release-iphoneos/RadarWdaSmoke.app
+          test -f "$app/Info.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")" = com.example.wdasmoke
+          test ! -e "$app/embedded.mobileprovision"
+          test ! -e "$app/_CodeSignature/CodeResources"
+          lipo -verify_arch arm64 "$app/RadarWdaSmoke"
+          mkdir -p dist/Payload
+          ditto "$app" dist/Payload/RadarWdaSmoke.app
+          (cd dist && zip -r -y RadarWdaSmoke.ipa Payload && shasum -a 256 RadarWdaSmoke.ipa > RadarWdaSmoke.ipa.sha256)
+          unzip -t dist/RadarWdaSmoke.ipa
+
+      - name: Upload IPA, checksum and dependency lock
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: RadarWdaSmoke-ipa
+          path: |
+            ios_smoke/RadarWdaSmoke/dist/RadarWdaSmoke.ipa
+            ios_smoke/RadarWdaSmoke/dist/RadarWdaSmoke.ipa.sha256
+            ios_smoke/rust_core/Cargo.lock
+          if-no-files-found: error
+          retention-days: 30
