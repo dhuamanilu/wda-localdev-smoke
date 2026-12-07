@@ -50,7 +50,10 @@ mod tests {
     use tokio::io::{duplex, AsyncReadExt, AsyncWriteExt, DuplexStream};
 
     async fn send_marco_and_expect_polo(socket: &mut DuplexStream) {
-        let marco = idevice::plist!({ "Command": "Marco", "Interval": 10u64 });
+        let marco = plist::Value::Dictionary(plist::Dictionary::from_iter([
+            ("Command".to_owned(), plist::Value::String("Marco".to_owned())),
+            ("Interval".to_owned(), plist::Value::Integer(10u64.into())),
+        ]));
         let mut bytes = Vec::new();
         marco.to_writer_xml(&mut bytes).unwrap();
         socket.write_u32(bytes.len() as u32).await.unwrap();
