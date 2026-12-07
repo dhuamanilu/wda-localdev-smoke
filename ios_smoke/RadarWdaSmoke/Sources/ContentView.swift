@@ -40,7 +40,7 @@ struct ContentView: View {
                         HStack {
                             Text(controller.pairingPath.isEmpty ? "Sin archivo" : "pairing.mobiledevicepairing OK")
                                 .font(.footnote)
-                                .foregroundStyle(controller.pairingPath.isEmpty ? .secondary : .green)
+                                .foregroundStyle(controller.pairingPath.isEmpty ? Color.secondary : Color.green)
                             Spacer()
                             Button("Importar") {
                                 showImporter = true
