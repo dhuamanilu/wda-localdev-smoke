@@ -19,6 +19,8 @@ final class WdaController: ObservableObject {
     @Published var isProbing: Bool = false
 
     private var timer: Timer?
+    private var backgroundBegan: TimeInterval?
+    private let backgroundObservationKey = "wda-background-observation-uptime"
 
     init() {
         loadSavedPairingIfPresent()
@@ -113,7 +115,31 @@ final class WdaController: ObservableObject {
         refreshSnapshot()
     }
 
+    func recordBackground() {
+        refreshSnapshot()
+        guard isBusyOrRunning, backgroundBegan == nil else { return }
+        let uptime = ProcessInfo.processInfo.systemUptime
+        backgroundBegan = uptime
+        UserDefaults.standard.set(uptime, forKey: backgroundObservationKey)
+        appendUiLog("app_background wda_state=\(state)")
+    }
+
+    func recordForeground() async {
+        guard let previous = UserDefaults.standard.object(forKey: backgroundObservationKey) as? Double else {
+            return
+        }
+        UserDefaults.standard.removeObject(forKey: backgroundObservationKey)
+        let sameProcess = backgroundBegan != nil
+        backgroundBegan = nil
+        let seconds = ProcessInfo.processInfo.systemUptime - previous
+        let interval = seconds >= 0 ? String(Int(seconds.rounded())) : "unknown"
+        refreshSnapshot()
+        appendUiLog("app_foreground background_s=\(interval) same_process=\(sameProcess) wda_state=\(state)")
+        await probeStatus()
+    }
+
     func probeStatus() async {
+        guard !isProbing else { return }
         isProbing = true
         defer { isProbing = false }
         guard let url = URL(string: "http://127.0.0.1:8100/status") else { return }
@@ -132,8 +158,10 @@ final class WdaController: ObservableObject {
                 return
             }
             appendUiLog("WDA local confirmado en 127.0.0.1:8100 (HTTP 200, ready=true).")
+        } catch let error as URLError {
+            appendUiLog("wda_loopback transport_code=\(error.code.rawValue)")
         } catch {
-            appendUiLog("No se pudo comprobar el estado por loopback.")
+            appendUiLog("wda_loopback invalid_response")
         }
     }
 

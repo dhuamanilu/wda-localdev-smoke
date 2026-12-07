@@ -25,7 +25,7 @@ mod runner_lookup;
 
 const MAX_LOGS: usize = 120;
 const DEVICE_IP: IpAddr = IpAddr::V4(Ipv4Addr::new(10, 7, 0, 1));
-const SMOKE_WINDOW: Duration = Duration::from_secs(90);
+const SMOKE_WINDOW: Duration = Duration::from_secs(180);
 
 struct SmokeListener;
 impl XCUITestListener for SmokeListener {}
@@ -214,30 +214,47 @@ async fn smoke_with_heartbeat(
     push_log("Runner encontrado. Esperando respuesta de WDA...");
     let service = XCUITestService::new(provider.clone());
     let mut listener = SmokeListener;
-    let runner = service.run(config, &mut listener, Some(SMOKE_WINDOW));
+    let started = Instant::now();
+    // The startup deadline and the observation deadline below own this future.
+    // A second timer inside XCTest would start before WDA is ready.
+    let runner = service.run(config, &mut listener, None);
     tokio::pin!(runner);
 
     let remaining = deadline.saturating_duration_since(Instant::now());
     let ready = tokio::select! {
-        _ = &mut runner => return Err("La sesión XCTest terminó durante el arranque (xctest_start)".to_owned()),
+        result = &mut runner => {
+            let stage = format!("xctest_start elapsed_ms={}", started.elapsed().as_millis());
+            return Err(match result {
+                Ok(()) => format!("{stage} result=runner_finished_before_ready"),
+                Err(err) => runner_lookup::idevice_failure(&stage, &err),
+            });
+        }
         result = timeout_at(deadline, wda.wait_until_ready(remaining)) => result,
     };
     match ready {
-        Ok(Ok(_)) => push_log("WDA respondió por el túnel del dispositivo."),
-        _ => return Err("WDA no respondió antes del límite (wda_timeout)".to_owned()),
+        Ok(Ok(_)) => {}
+        Ok(Err(err)) => return Err(runner_lookup::idevice_failure("wda_status", &err)),
+        Err(_) => return Err(runner_lookup::idevice_failure("wda_status", &IdeviceError::Timeout)),
     }
+    let ready_at = Instant::now();
+    push_log(format!("wda_observation result=started window_s={}", SMOKE_WINDOW.as_secs()));
     if let Ok(mut guard) = state_lock().lock() {
         guard.state = "running".to_string();
     }
 
-    let clean_exit = tokio::select! {
-        _ = tokio::time::sleep(SMOKE_WINDOW) => true,
-        result = &mut runner => result.is_ok(),
-    };
-    if !clean_exit {
-        return Err("La sesión XCTest terminó con error (xctest_end)".to_owned());
+    tokio::select! {
+        biased;
+        result = &mut runner => {
+            let stage = format!("xctest_end ready_for_ms={}", ready_at.elapsed().as_millis());
+            match result {
+                Ok(()) => push_log(format!("{stage} result=runner_finished")),
+                Err(err) => return Err(runner_lookup::idevice_failure(&stage, &err)),
+            }
+        }
+        _ = tokio::time::sleep_until(ready_at + SMOKE_WINDOW) => {
+            push_log(format!("wda_observation result=window_elapsed window_s={}", SMOKE_WINDOW.as_secs()));
+        }
     }
-    push_log("Fin de la comprobación local.");
     Ok(())
 }
 

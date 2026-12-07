@@ -93,6 +93,10 @@ pub fn idevice_failure(stage: &str, error: &IdeviceError) -> String {
         IdeviceError::Heartbeat(idevice::HeartbeatError::SleepyTime) => "Heartbeat.SleepyTime",
         IdeviceError::Heartbeat(idevice::HeartbeatError::Timeout) => "Heartbeat.Timeout",
         IdeviceError::Heartbeat(_) => "Heartbeat",
+        IdeviceError::TestRunnerDisconnected => "TestRunnerDisconnected",
+        IdeviceError::TestRunnerTimeout => "TestRunnerTimeout",
+        IdeviceError::XcTestTimeout(_) => "XcTestTimeout",
+        IdeviceError::Dvt(_) => "Dvt",
         IdeviceError::InstallationProxy(InstallationProxyError::OperationFailed(_)) => {
             "InstallationProxy.OperationFailed"
         }
@@ -304,6 +308,18 @@ mod tests {
         let line = idevice_failure("lookup_read", &IdeviceError::Socket(error));
         assert!(line.ends_with("io_kind=ConnectionReset os_code=not_reported"));
         assert!(!line.contains("/private"));
+    }
+
+    #[test]
+    fn distinguishes_xctest_timeout_and_disconnect() {
+        assert_eq!(
+            idevice_failure("xctest_end", &IdeviceError::TestRunnerDisconnected),
+            "xctest_end type=TestRunnerDisconnected idevice_code=206 sub_code=0"
+        );
+        assert_eq!(
+            idevice_failure("xctest_end", &IdeviceError::XcTestTimeout(12.0)),
+            "xctest_end type=XcTestTimeout idevice_code=207 sub_code=0"
+        );
     }
 
     #[test]

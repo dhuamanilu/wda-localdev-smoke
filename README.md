@@ -35,3 +35,9 @@ DESKTOP conserva la cola, las reglas, las pausas y la autorización final. El iP
 El build 4 añade **Simulación HTTPS**. `python tools/job_simulator.py --scenario receipt-reply-lost` inicia un simulador temporal en un puerto de loopback. Un túnel de prueba puede dirigir su URL al puerto que imprime el comando. La app acepta un origen temporal de `trycloudflare.com` y verifica que responda el protocolo ficticio. Los trabajos solo existen en memoria y la prueba no utiliza WDA ni credenciales.
 
 El recorrido simulado reserva un trabajo, confirma la reserva, comprueba el permiso y reporta un recibo ficticio. El escenario `receipt-reply-lost` obliga a reenviar exactamente la misma solicitud de recibo una vez. `permit-denied` se detiene antes de reportar el recibo.
+
+## Observación de WDA al cambiar de app
+
+El build 5 da tres minutos de observación desde la primera respuesta de WDA, con un solo temporizador. Tras confirmar `ready=true`, mantén otra app en primer plano durante 45 segundos y vuelve al prototipo. Se registra el tiempo fuera y si sigue siendo el mismo proceso. Al volver, se comprueba automáticamente `GET /status` en loopback.
+
+Los mensajes `xctest_start` y `xctest_end` incluyen tipo y códigos saneados. `wda_observation result=window_elapsed` identifica el fin de la ventana de prueba. Una respuesta satisfactoria al volver acredita disponibilidad en ese momento.

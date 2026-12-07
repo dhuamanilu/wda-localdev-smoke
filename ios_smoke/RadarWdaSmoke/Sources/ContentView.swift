@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct ContentView: View {
     @EnvironmentObject private var controller: WdaController
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showImporter = false
 
     private var statusColor: Color {
@@ -97,6 +98,7 @@ struct ContentView: View {
                                 ForEach(Array(controller.allLogs.enumerated()), id: \.offset) { _, line in
                                     Text(line)
                                         .font(.system(.caption2, design: .monospaced))
+                                        .textSelection(.enabled)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                 }
                             }
@@ -106,6 +108,13 @@ struct ContentView: View {
                 }
             }
             .navigationTitle("Radar WDA Smoke")
+            .task {
+                if scenePhase == .active { await controller.recordForeground() }
+            }
+            .onChange(of: scenePhase) { phase in
+                if phase == .background { controller.recordBackground() }
+                if phase == .active { Task { await controller.recordForeground() } }
+            }
             .fileImporter(
                 isPresented: $showImporter,
                 allowedContentTypes: [.data, .item],
